@@ -40,7 +40,7 @@ let DICT=null;
 const E={want:false,kind:'none',rec:null,raw:'',partial:'',prefix:'',silT:0,onset:0,fatal:false,noLang:false};
 const kind=()=>DICT?'dict':NSR?'native':'none';
 const MSG={not_granted:'マイク未許可',dismissed:'許可がキャンセルされました',unavailable:'日本語の音声入力が使えません',rate_limited:'混雑中・少し待って再開',hidden:'一時停止中',viewer_stopped:'停止しました',upstream_error:'認識エラー',stopped:'待機中'};
-function setStatus(s,msg){const el=$('#st');el.className='st '+s;$('#stt').textContent=msg||({idle:'待機中',listen:'聞き取り中…',hear:'聞き取り中…',wait:'準備中…',err:'認識エラー',none:'マイク非対応'}[s]);$('#mic').classList.toggle('on',s==='listen'||s==='hear'||s==='wait')}
+function setStatus(s,msg){const tx=msg||({idle:'待機中',listen:'聞き取り中…',hear:'聞き取り中…',wait:'準備中…',err:'認識エラー',none:'マイク非対応'}[s]);document.querySelectorAll('.st').forEach(el=>{el.className='st '+s;const b=el.querySelector('b');if(b)b.textContent=tx});$('#mic').classList.toggle('on',s==='listen'||s==='hear'||s==='wait')}
 function engineNote(){$('#enote').textContent={dict:'音声: Claudeの音声入力（日本語）。初回はマイクの許可を求められます',native:'音声: ブラウザの音声認識（ja-JP）',none:'この環境では音声入力が使えません。下の入力欄で回答できます'}[kind()]}
 function startListening(){
   ac();E.want=true;E.fatal=false;E.kind=kind();
@@ -69,7 +69,10 @@ let SAMPLE=null;
 function tryDict(){try{if(window.claude&&window.claude.use){window.claude.use('dictation').then(d=>{if(d)wireDict(d)}).catch(()=>{});window.claude.use('sample').then(s=>{if(s)SAMPLE=s}).catch(()=>{});return true}}catch(e){}return false}
 if(!tryDict())setTimeout(tryDict,1200);
 
+/* SINK: 談話構成力など、発話をまとめて受け取るアプリが音声を横取りするための口 */
+let SINK=null;
 function onPartial(text){
+  if(SINK){SINK.partial(text);return}
   if(now()<ignoreUntil)return;
   const raw=(text||'').replace(/^\s+/,'');E.raw=raw;let t=raw;
   if(E.prefix){const rp=raw.replace(/\s/g,''),pp=E.prefix.replace(/\s/g,'');if(rp.startsWith(pp))t=rp.slice(pp.length);else if(rp.length<=pp.length)t='';else t=rp.slice(pp.length)}
@@ -79,6 +82,7 @@ function onPartial(text){
 function silenceCommit(){const t=E.partial;if(!t)return;E.prefix=E.raw;E.partial='';submit(t);if(E.want)setStatus('listen')}
 function onFinal(text){
   clearTimeout(E.silT);
+  if(SINK){E.prefix=E.raw=E.partial='';SINK.final(text);if(E.want)setStatus('listen');return}
   const p=E.prefix;E.prefix='';E.raw='';E.partial='';
   if(now()<ignoreUntil){showInterim('');return}
   let t=(text||'').trim();

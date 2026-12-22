@@ -17,7 +17,7 @@ const SKILLS=[
 const MODE_NAME={dc:'談話構成',check:'スキルチェック',fluency:'流暢性',nback:'N-Back連想',phrase:'即興ワンフレーズ'};
 const MODE_UNIT={dc:'点',check:'点',fluency:'語',nback:'回答',phrase:'クリア'};
 const WD=['日','月','火','水','木','金','土'];
-const VERSION='0.4.1';
+const VERSION='0.4.2';
 
 /* ---------- 集計 ---------- */
 const dkey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -192,7 +192,7 @@ function exportData(){
 function wipeAsk(){
   $('#dataMsg').innerHTML='練習の記録とスキルの履歴が、ほかの端末の分も含めてすべて消えます。元に戻せません。<div class="sh-btns"><button class="sh-btn danger" data-act="wipe2">削除する</button><button class="sh-btn" data-act="cancel">やめる</button></div>'}
 function wipeDo(){
-  const wait=Sync.state==='offline'||Sync.state==='wait';Sync.wipe();Rev.clear();renderSettings();
+  const wait=Sync.state==='offline'||Sync.state==='wait';Sync.wipe();renderSettings();
   $('#dataMsg').textContent=wait?'この端末の記録を削除しました。オンラインの記録は、次につながったときに削除します。':'記録を削除しました。'}
 /* 同期の状態が変わったとき。ほかの端末の記録が届いたら、表示中の画面を描き直す */
 function onSync(changed){

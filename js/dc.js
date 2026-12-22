@@ -227,11 +227,13 @@ function dcMark(t){
 const DC_G=['×','△','○'],DC_GC=['ng','mid','ok'];
 /* ---------- 回答の記録（閲覧・コピー用。この端末の中だけに保存） ---------- */
 const DC_EVAL_VER='dc-eval-1';
-const Rev={key:'noutogi:dc:review:v1',max:200,
-  all(){return Store.get(this.key,[])},
-  add(r){const a=this.all();a.push(r);Store.set(this.key,a.slice(-this.max))},
+/* オンライン保存（sync.js）の対象。ts をキーにして端末間で統合する */
+const Rev={key:'noutogi:dc:review:v1',max:500,
+  all(){return Store.get(this.key,[]).map(r=>r.ts?r:Object.assign({ts:r.id},r))},
+  add(r){const a=this.all();a.push(r);this.save(a.slice(-this.max));Sync.touch()},
+  save(a){Store.set(this.key,a)},
   get(id){return this.all().find(r=>r.id===id)},
-  clear(){Store.set(this.key,[])}};
+  clear(){this.save([])}};
 function dcResult(ev,ai){
   DC.st='result';
   const total=DC_CRIT.reduce((a,c)=>a+ev.scores[c.k].g,0)*10,lv=levelOf(total);
@@ -239,7 +241,7 @@ function dcResult(ev,ai){
   const entry={score:total,lv:lv.lv,type:DC.ty.id,aud:DC.au.id,form:DC.ty.name+'・'+DC.au.name,ai,topic:DC.topic.topic,g:Object.fromEntries(DC_CRIT.map(c=>[c.k,ev.scores[c.k].g]))};
   if(ai)Skill.add('dc',entry);
   Log.add({app:'dc',mode:'dc',sec:DC.sec,score:total});
-  const rec={id:Date.now(),d:today(),type:DC.ty.id,aud:DC.au.id,dur:dcPref.dur,sec:DC.sec,
+  const now_=Date.now(),rec={id:now_,ts:now_,d:today(),type:DC.ty.id,aud:DC.au.id,dur:dcPref.dur,sec:DC.sec,
     topic:DC.topic.topic,scene:DC.topic.scene||'',hints:DC.topic.hints||[],topicAi:!!DC.topic.ai,
     text:DC.text,ai,ver:ai?DC_EVAL_VER:'self',score:total,
     scores:Object.fromEntries(DC_CRIT.map(c=>[c.k,{g:ev.scores[c.k].g,r:ev.scores[c.k].r||''}])),
@@ -280,7 +282,7 @@ function dcHist(){
    (a.length?'<div class="dc-copy"><h2 class="dc-h">まとめてコピー</h2><div class="seg"><button data-act="copyN" data-n="10">直近10回</button><button data-act="copyN" data-n="0">すべて（'+a.length+'回）</button></div><div class="sh-msg dc-msg" role="status"></div><textarea class="sh-out dc-out" readonly hidden aria-label="コピーする内容"></textarea></div>'+
      '<ul class="dc-list">'+a.map(r=>{const dt=new Date(r.id),ty=dcT(r.type),au=dcA(r.aud);
        return '<li><button data-act="open" data-id="'+r.id+'"><span class="dc-ls">'+r.score+'<small>点</small></span><span class="dc-lb"><b>'+esc(r.topic)+'</b><span>'+(dt.getMonth()+1)+'/'+dt.getDate()+' ・ '+esc(ty?ty.name:r.type)+' ・ '+esc(au?au.name:r.aud)+'向け'+(r.ai?'':' ・ 自己評価')+'</span></span></button></li>'}).join('')+'</ul>'+
-     '<p class="dc-note">回答の記録はこの端末の中だけに保存され、新しい順に'+Rev.max+'回分まで残ります。</p>'
+     '<p class="dc-note">回答の記録は、成績と同じくオンラインにも保存されます（アーティファクトで開いた場合）。この端末には新しい順に'+Rev.max+'回分まで残ります。</p>'
     :'<p class="sh-empty">まだ回答の記録がありません。練習すると、ここに残ります。</p>')+
    '</section>';
   window.scrollTo(0,0)}

@@ -5,6 +5,7 @@
      log-YYYY-MM  {e:{"<ts>-<mode>":記録}}
      skill-YYYY   {wr:{"<ts>":測定},dc:{…}}
      best-YYYY    {d:{"YYYY-MM-DD":{mode:ベスト}}}
+     rev-YYYY-MM-a/b {r:{"<ts>":談話構成力の回答}}  1〜15日が a、16日以降が b（1文書256KiBに収めるため）
      meta         {wipedAt}  これ以前の記録は「すべて削除」済み */
 const Sync=(()=>{
   const SKEY='noutogi:sync:v1',DAY=/^\d{4}-\d{2}-\d{2}$/;
@@ -20,12 +21,16 @@ const Sync=(()=>{
   /* 形の崩れた記録は画面に出さない。削除の時刻以前の記録も除く */
   const okEntry=(e,w)=>!!e&&num(e.ts)&&e.ts>w&&DAY.test(e.d)&&num(e.score)&&(e.sec===undefined||num(e.sec))&&(e.lv===undefined||num(e.lv));
   const okBest=(d,b,w)=>DAY.test(d)&&!!b&&num(b.score)&&num(b.rt)&&(num(b.t)?b.t>w:!w||d>day(w));
+  /* 談話構成力の回答の記録。文字起こしと5観点の評価がそろったものだけ */
+  const okRev=(r,w)=>okEntry(r,w)&&typeof r.text==='string'&&typeof r.topic==='string'&&!!r.scores&&typeof r.scores==='object';
+  const revDoc=r=>'rev-'+r.d.slice(0,7)+'-'+(Number(r.d.slice(8,10))<=15?'a':'b');
   const better=(a,b)=>!b||a.score>b.score||(a.score===b.score&&a.rt<b.rt);
 
   /* 記録の集まりを {文書名:{区分:{キー:値}}} の形で扱う */
   function put(docs,id,g,k,v){const d=docs[id]=docs[id]||{};(d[g]=d[g]||{})[k]=v}
   function eachLocal(w,fn){
     for(const e of Log.all())if(okEntry(e,w))fn('log-'+e.d.slice(0,7),'e',e.ts+'-'+e.mode,e);
+    for(const r of Rev.all())if(okRev(r,w))fn(revDoc(r),'r',String(r.ts),r);
     const s=Skill.all();for(const app of Object.keys(s))for(const e of s[app])if(okEntry(e,w))fn('skill-'+e.d.slice(0,4),app,String(e.ts),e);
     const b=load();for(const d of Object.keys(b))for(const m of Object.keys(b[d]))if(okBest(d,b[d][m],w))fn('best-'+d.slice(0,4),d,m,b[d][m])}
   /* 通信先の文書を同じ形にそろえる。除いた記録があれば stale に文書名を残す */
@@ -34,6 +39,7 @@ const Sync=(()=>{
     for(const id of Object.keys(remote)){
       const body=obj(remote[id]);
       if(/^(log|skill)-/.test(id))for(const g of Object.keys(body))for(const[k,e]of Object.entries(obj(body[g]))){if(okEntry(e,w))put(docs,id,g,k,e);else stale.add(id)}
+      else if(/^rev-/.test(id))for(const[k,r]of Object.entries(obj(body.r))){if(okRev(r,w))put(docs,id,'r',k,r);else stale.add(id)}
       else if(/^best-/.test(id))for(const[d,ms]of Object.entries(obj(body.d)))for(const[m,b]of Object.entries(obj(ms))){if(okBest(d,b,w))put(docs,id,d,m,b);else stale.add(id)}}
     return{docs,stale}}
   const body=(id,groups)=>/^best-/.test(id)?{d:groups}:groups;
@@ -42,18 +48,19 @@ const Sync=(()=>{
   function pull(){
     const rw=obj(remote.meta).wipedAt;if(num(rw)&&rw>wipedAt())setWiped(rw);
     const w=wipedAt(),{docs}=readRemote(w);
-    const before=JSON.stringify([Log.all(),Skill.all(),load()]);
-    const log=new Map(),skill={},best={};
+    const before=JSON.stringify([Log.all(),Skill.all(),load(),Rev.all()]);
+    const log=new Map(),skill={},best={},rev=new Map();
     const add=(id,g,k,v)=>{
       if(id.startsWith('log-'))log.set(k,v);
+      else if(id.startsWith('rev-'))rev.set(k,v);
       else if(id.startsWith('skill-'))(skill[g]=skill[g]||new Map()).set(k,v);
       else{const d=best[g]=best[g]||{};if(better(v,d[k]))d[k]=v}};
     eachLocal(w,add);
     for(const id of Object.keys(docs))for(const g of Object.keys(docs[id]))for(const k of Object.keys(docs[id][g]))add(id,g,k,docs[id][g][k]);
     const byTs=m=>[...m.values()].sort((a,b)=>a.ts-b.ts);
-    const L=byTs(log).slice(-Log.max),S={};for(const a of Object.keys(skill))S[a]=byTs(skill[a]);
-    if(JSON.stringify([L,S,best])===before)return false;
-    Log.save(L);Skill.save(S);store(best);return true}
+    const L=byTs(log).slice(-Log.max),S={},V=byTs(rev).slice(-Rev.max);for(const a of Object.keys(skill))S[a]=byTs(skill[a]);
+    if(JSON.stringify([L,S,best,V])===before)return false;
+    Log.save(L);Skill.save(S);store(best);Rev.save(V);return true}
 
   /* 端末 → 通信先。足りない分だけを書く */
   function plan(){
@@ -116,7 +123,7 @@ const Sync=(()=>{
     /* 記録が増えたときに呼ぶ */
     touch(){later(300)},
     /* すべての端末の記録を削除する */
-    wipe(){setWiped(Date.now());Log.clear();Skill.clear();store({});clearTimeout(timer);flush()},
+    wipe(){setWiped(Date.now());Log.clear();Skill.clear();Rev.clear();store({});clearTimeout(timer);flush()},
     get state(){return state}}
 })();
 const SYNC_MSG={

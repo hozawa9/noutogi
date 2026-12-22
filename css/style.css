@@ -279,3 +279,16 @@ main{flex:1;width:100%;max-width:960px;margin:0 auto;padding:10px 18px 20px;disp
 .go:disabled{opacity:.4;cursor:not-allowed}
 .dc .rb{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .dc .go.sec{background:var(--s2);color:var(--ink);min-height:52px;font-size:17px}
+.dc-backlink{color:var(--dim);font-size:14px;min-height:40px;padding:0;margin:-6px 0 6px}
+.dc-histbtn{margin-top:10px}
+.dc-copy{margin-top:18px}
+.dc-copy .seg button{flex:1}
+.dc-msg{font-size:13px;color:var(--ok);margin-top:6px;min-height:1em}
+.dc-out{width:100%;min-height:140px;margin-top:6px;background:var(--bg);color:var(--ink);border:1px solid var(--ln);border-radius:12px;padding:10px;font:12px/1.5 ui-monospace,monospace}
+.dc-hist h1{font-size:clamp(24px,6vw,32px);margin:0 0 6px;font-weight:900}
+.dc-list{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:6px}
+.dc-list button{width:100%;display:flex;gap:12px;align-items:center;text-align:left;background:var(--s2);border-radius:12px;padding:10px 12px;min-height:56px}
+.dc-ls{flex:none;width:52px;font-size:22px;font-weight:900;font-variant-numeric:tabular-nums}
+.dc-ls small{font-size:11px;color:var(--dim);font-weight:500}
+.dc-lb b{display:block;font-size:14px;line-height:1.4}
+.dc-lb span{font-size:12px;color:var(--dim)}

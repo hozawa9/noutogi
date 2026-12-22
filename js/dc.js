@@ -81,6 +81,7 @@ function dcSetup(){
    '<h2 class="dc-h">話す時間</h2><div class="seg">'+[[60,'60秒'],[90,'90秒'],[120,'120秒']].map(([v,t])=>'<button data-dur="'+v+'" aria-pressed="'+(dcPref.dur===v)+'">'+t+'</button>').join('')+'</div>'+
    '<button class="go dc-go" data-act="start">お題を作る</button>'+
    '<p class="dc-note">'+(SAMPLE&&opt.sem?'お題の作成と評価にClaudeを使います（使用量を少し消費します）。':'Claudeが使えないため、用意したお題から出題し、評価は自分でつけます。')+'</p>'+
+   (Rev.all().length?'<button class="go sec dc-histbtn" data-act="hist">これまでの回答を見る（'+Rev.all().length+'回）</button>':'')+
    (l?'<p class="dc-last">前回：'+l.score+'点（Lv.'+levelOf(l.score).lv+'）・'+esc((dcT(l.type)||{}).name||'')+'・'+esc((dcA(l.aud)||{}).name||'')+'向け・'+md(l.d)+'</p>':'')+
    '</section>'}
 
@@ -180,11 +181,10 @@ function dcTooShort(){
    '<div class="rb"><button class="go" data-act="retalk">同じお題でもう一度</button><button class="go sec" data-act="setup">選び直す</button></div></section>'}
 
 /* ---------- 評価（Claude） ---------- */
-async function dcJudge(text,sec){
-  const ty=DC.ty,au=DC.au;
-  const p='あなたは日本語の話し方（談話の構成）を指導する厳格なコーチです。甘い採点はしません。\n\n'+
-   '課題: 次のお題について、聞き手に向けて約'+dcPref.dur+'秒で口頭説明する。\n'+
-   'お題: '+DC.topic.topic+'\n'+(DC.topic.scene?'場面: '+DC.topic.scene+'\n':'')+
+function dcEvalPrompt(ty,au,topic,dur,sec,text){
+  return 'あなたは日本語の話し方（談話の構成）を指導する厳格なコーチです。甘い採点はしません。\n\n'+
+   '課題: 次のお題について、聞き手に向けて約'+dur+'秒で口頭説明する。\n'+
+   'お題: '+topic.topic+'\n'+(topic.scene?'場面: '+topic.scene+'\n':'')+
    '指定の型: '+ty.name+'。パーツの順序: '+ty.parts.map((x,i)=>(i+1)+'.'+x).join(' ')+'\n'+
    '聞き手: '+au.name+'（'+au.hint+'）\n'+
    '実際に話した時間: '+sec+'秒\n\n'+
@@ -199,12 +199,14 @@ async function dcJudge(text,sec){
    'parts には、型の各パーツについて、含まれていたか（true/false）と、該当する発話の短い引用（20字以内。なければ空文字）を順番どおりに入れる。\n'+
    'good: 良かった点（40字以内）。next: 次に意識すること1つ（40字以内）。\n'+
    'better: 同じ内容を、指定の型と聞き手に合わせて話した場合の手本（話し言葉、200字以内）。発話にない事実は付け加えすぎない。\n\n'+
-   'JSONだけを返してください: {"parts":[{"name":"'+ty.parts[0]+'","ok":true,"quote":"…"}],"scores":{"order":{"g":2,"r":"…"},"connect":{"g":1,"r":"…"},"structure":{"g":2,"r":"…"},"audience":{"g":1,"r":"…"},"focus":{"g":2,"r":"…"}},"good":"…","next":"…","better":"…"}';
+   'JSONだけを返してください: {"parts":[{"name":"'+ty.parts[0]+'","ok":true,"quote":"…"}],"scores":{"order":{"g":2,"r":"…"},"connect":{"g":1,"r":"…"},"structure":{"g":2,"r":"…"},"audience":{"g":1,"r":"…"},"focus":{"g":2,"r":"…"}},"good":"…","next":"…","better":"…"}';}
+async function dcJudge(text,sec){
+  const p=dcEvalPrompt(DC.ty,DC.au,DC.topic,dcPref.dur,sec,text);
   try{
     const v=await SAMPLE.json(p,{model:'claude-haiku-5-5',modelTier:'quick'});
     if(!v||typeof v!=='object'||!v.scores)return null;
     const sc={};for(const c of DC_CRIT){const x=v.scores[c.k]||{};const g=Math.max(0,Math.min(2,Math.round(Number(x.g))));if(isNaN(g))return null;sc[c.k]={g,r:String(x.r||'')}}
-    const parts=ty.parts.map((n,i)=>{const x=(Array.isArray(v.parts)?v.parts[i]:null)||{};return{name:n,ok:!!x.ok,quote:String(x.quote||'')}});
+    const parts=DC.ty.parts.map((n,i)=>{const x=(Array.isArray(v.parts)?v.parts[i]:null)||{};return{name:n,ok:!!x.ok,quote:String(x.quote||'')}});
     return{scores:sc,parts,good:String(v.good||''),next:String(v.next||''),better:String(v.better||'')}}
   catch(e){if(e&&e.code==='not_granted')SAMPLE=null;return null}}
 
@@ -223,6 +225,13 @@ function dcMark(t){
   const re=new RegExp('('+DC_CONN.slice().sort((a,b)=>b.length-a.length).map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','g');
   return t.split(re).map((s,i)=>i%2?'<mark>'+esc(s)+'</mark>':esc(s)).join('')}
 const DC_G=['×','△','○'],DC_GC=['ng','mid','ok'];
+/* ---------- 回答の記録（閲覧・コピー用。この端末の中だけに保存） ---------- */
+const DC_EVAL_VER='dc-eval-1';
+const Rev={key:'noutogi:dc:review:v1',max:200,
+  all(){return Store.get(this.key,[])},
+  add(r){const a=this.all();a.push(r);Store.set(this.key,a.slice(-this.max))},
+  get(id){return this.all().find(r=>r.id===id)},
+  clear(){Store.set(this.key,[])}};
 function dcResult(ev,ai){
   DC.st='result';
   const total=DC_CRIT.reduce((a,c)=>a+ev.scores[c.k].g,0)*10,lv=levelOf(total);
@@ -230,19 +239,93 @@ function dcResult(ev,ai){
   const entry={score:total,lv:lv.lv,type:DC.ty.id,aud:DC.au.id,form:DC.ty.name+'・'+DC.au.name,ai,topic:DC.topic.topic,g:Object.fromEntries(DC_CRIT.map(c=>[c.k,ev.scores[c.k].g]))};
   if(ai)Skill.add('dc',entry);
   Log.add({app:'dc',mode:'dc',sec:DC.sec,score:total});
+  const rec={id:Date.now(),d:today(),type:DC.ty.id,aud:DC.au.id,dur:dcPref.dur,sec:DC.sec,
+    topic:DC.topic.topic,scene:DC.topic.scene||'',hints:DC.topic.hints||[],topicAi:!!DC.topic.ai,
+    text:DC.text,ai,ver:ai?DC_EVAL_VER:'self',score:total,
+    scores:Object.fromEntries(DC_CRIT.map(c=>[c.k,{g:ev.scores[c.k].g,r:ev.scores[c.k].r||''}])),
+    parts:ev.parts||null,good:ev.good||'',next:ev.next||'',better:ev.better||''};
+  Rev.add(rec);
   const d=prev&&ai?total-prev.score:null;
+  dcView(rec,{fresh:true,delta:ai?(d==null?'初回の記録です':d>0?'▲ 前回より +'+d+'点':d<0?'▼ 前回より '+d+'点':'前回と同じ'):'自己評価（記録はスキルに反映されません）'})}
+
+/* 1回分の表示。fresh=練習直後、そうでなければ「これまでの回答」から開いたとき */
+function dcView(r,o){
+  o=o||{};
+  const ty=dcT(r.type)||{name:r.type,parts:[]},au=dcA(r.aud)||{name:r.aud},lv=levelOf(r.score);
+  const dt=new Date(r.id),when=(dt.getMonth()+1)+'/'+dt.getDate()+' '+String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0');
   dcEl().innerHTML='<section class="card res dc-res">'+
-   '<p class="sub" style="margin:0">'+esc(DC.ty.name)+' ・ '+esc(DC.au.name)+'向け ・ '+DC.sec+'秒</p>'+
-   '<div class="ckhero"><b>'+total+'</b><span><span class="cklv">Lv.'+lv.lv+' '+lv.name+'</span><br><small style="color:var(--dim)">'+(ai?(d==null?'初回の記録です':d>0?'▲ 前回より +'+d+'点':d<0?'▼ 前回より '+d+'点':'前回と同じ'):'自己評価（記録はスキルに反映されません）')+'</small></span></div>'+
-   '<h3 class="dc-h">5つの観点</h3>'+DC_CRIT.map(c=>{const x=ev.scores[c.k];return '<div class="dc-crit"><span class="dc-g '+DC_GC[x.g]+'" aria-label="'+['できていない','一部できた','できた'][x.g]+'">'+DC_G[x.g]+'</span><div><b>'+c.name+'</b>'+(x.r?'<span>'+esc(x.r)+'</span>':'')+'</div></div>'}).join('')+
-   (ev.parts?'<h3 class="dc-h">型のパーツ</h3><ol class="dc-parts">'+ev.parts.map(p=>'<li class="'+(p.ok?'ok':'ng')+'"><b>'+(p.ok?'✓':'—')+' '+esc(p.name)+'</b>'+(p.quote?'<span>「'+esc(p.quote)+'」</span>':(p.ok?'':'<span>見つかりませんでした</span>'))+'</li>').join('')+'</ol>':'')+
-   (ev.good?'<h3 class="dc-h">良かった点</h3><p>'+esc(ev.good)+'</p>':'')+
-   (ev.next?'<h3 class="dc-h">次に意識すること</h3><p>'+esc(ev.next)+'</p>':'')+
-   (ev.better?'<details class="sh-det" open><summary>お手本の話し方</summary><p class="dc-quote">'+esc(ev.better)+'</p></details>':'')+
-   '<details class="sh-det"><summary>あなたの発話（文字起こし）</summary><div class="dc-trans">'+dcMark(DC.text)+'</div><p class="dc-dim">色付きはつなぎの言葉です（'+dcConnCount(DC.text)+'個）。</p></details>'+
-   '<p class="cknote">'+(ai?'評価はClaudeによるもので、同じ発話でも少し変わることがあります。':'')+'点数は5観点（各2点）を合計して10倍したものです。自分の変化を見る目安として使ってください。</p>'+
-   '<div class="rb"><button class="go" data-act="next">次のお題</button><button class="go sec" data-act="retalk">同じお題でもう一度</button><button class="go sec" data-act="setup">型を選び直す</button></div></section>';
+   (o.fresh?'':'<button class="dc-backlink" data-act="hist">← これまでの回答</button>')+
+   '<p class="sub" style="margin:0">'+(o.fresh?'':esc(when)+' ・ ')+esc(ty.name)+' ・ '+esc(au.name)+'向け ・ '+r.sec+'秒</p>'+
+   '<div class="ckhero"><b>'+r.score+'</b><span><span class="cklv">Lv.'+lv.lv+' '+lv.name+'</span><br><small style="color:var(--dim)">'+esc(o.delta||(r.ai?'Claudeの評価':'自己評価'))+'</small></span></div>'+
+   '<h3 class="dc-h">問題</h3><div class="dc-quote"><b>'+esc(r.topic)+'</b>'+(r.scene?'<br><span class="dc-dim">'+esc(r.scene)+'</span>':'')+'</div>'+
+   '<h3 class="dc-h">あなたの回答（文字起こし）</h3><div class="dc-trans">'+dcMark(r.text)+'</div><p class="dc-dim">色付きはつなぎの言葉です（'+dcConnCount(r.text)+'個）。</p>'+
+   '<h3 class="dc-h">5つの観点</h3>'+DC_CRIT.map(c=>{const x=r.scores[c.k];return '<div class="dc-crit"><span class="dc-g '+DC_GC[x.g]+'" aria-label="'+['できていない','一部できた','できた'][x.g]+'">'+DC_G[x.g]+'</span><div><b>'+c.name+'</b>'+(x.r?'<span>'+esc(x.r)+'</span>':'')+'</div></div>'}).join('')+
+   (r.parts?'<h3 class="dc-h">型のパーツ</h3><ol class="dc-parts">'+r.parts.map(p=>'<li class="'+(p.ok?'ok':'ng')+'"><b>'+(p.ok?'✓':'—')+' '+esc(p.name)+'</b>'+(p.quote?'<span>「'+esc(p.quote)+'」</span>':(p.ok?'':'<span>見つかりませんでした</span>'))+'</li>').join('')+'</ol>':'')+
+   (r.good?'<h3 class="dc-h">良かった点</h3><p>'+esc(r.good)+'</p>':'')+
+   (r.next?'<h3 class="dc-h">次に意識すること</h3><p>'+esc(r.next)+'</p>':'')+
+   (r.better?'<details class="sh-det" open><summary>お手本の話し方</summary><p class="dc-quote">'+esc(r.better)+'</p></details>':'')+
+   '<div class="dc-copy"><button class="go sec" data-act="copy1" data-id="'+r.id+'">この回をまとめてコピー</button><p class="dc-dim">問題・回答・評価と評価の基準を、Claudeに貼り付けやすい形でコピーします。</p><div class="sh-msg dc-msg" role="status"></div><textarea class="sh-out dc-out" readonly hidden aria-label="コピーする内容"></textarea></div>'+
+   '<p class="cknote">'+(r.ai?'評価はClaudeによるもので、同じ発話でも少し変わることがあります。':'')+'点数は5観点（各2点）を合計して10倍したものです。自分の変化を見る目安として使ってください。</p>'+
+   (o.fresh?'<div class="rb"><button class="go" data-act="next">次のお題</button><button class="go sec" data-act="retalk">同じお題でもう一度</button><button class="go sec" data-act="setup">型を選び直す</button></div>':'<div class="rb"><button class="go sec" data-act="hist">一覧に戻る</button></div>')+
+   '</section>';
   window.scrollTo(0,0)}
+
+/* ---------- これまでの回答 ---------- */
+function dcHist(){
+  DC={st:'hist'};
+  const a=Rev.all().slice().reverse();
+  dcEl().innerHTML='<section class="card dc-hist">'+
+   '<button class="dc-backlink" data-act="setup">← 練習の設定に戻る</button>'+
+   '<h1>これまでの回答</h1><p class="dc-lead">各回の問題・回答（文字起こし）・評価を見られます。まとめてコピーして Claude に貼り付ければ、評価のしかたへのフィードバックをもらえます。</p>'+
+   (a.length?'<div class="dc-copy"><h2 class="dc-h">まとめてコピー</h2><div class="seg"><button data-act="copyN" data-n="10">直近10回</button><button data-act="copyN" data-n="0">すべて（'+a.length+'回）</button></div><div class="sh-msg dc-msg" role="status"></div><textarea class="sh-out dc-out" readonly hidden aria-label="コピーする内容"></textarea></div>'+
+     '<ul class="dc-list">'+a.map(r=>{const dt=new Date(r.id),ty=dcT(r.type),au=dcA(r.aud);
+       return '<li><button data-act="open" data-id="'+r.id+'"><span class="dc-ls">'+r.score+'<small>点</small></span><span class="dc-lb"><b>'+esc(r.topic)+'</b><span>'+(dt.getMonth()+1)+'/'+dt.getDate()+' ・ '+esc(ty?ty.name:r.type)+' ・ '+esc(au?au.name:r.aud)+'向け'+(r.ai?'':' ・ 自己評価')+'</span></span></button></li>'}).join('')+'</ul>'+
+     '<p class="dc-note">回答の記録はこの端末の中だけに保存され、新しい順に'+Rev.max+'回分まで残ります。</p>'
+    :'<p class="sh-empty">まだ回答の記録がありません。練習すると、ここに残ります。</p>')+
+   '</section>';
+  window.scrollTo(0,0)}
+
+/* ---------- コピー用のテキスト ---------- */
+function dcCritText(){return DC_CRIT.map(c=>'- '+c.name+'（'+c.k+'）：'+c.q).join('\n')}
+function dcRecText(r,n){
+  const ty=dcT(r.type)||{name:r.type,parts:[]},au=dcA(r.aud)||{name:r.aud,hint:''};
+  const dt=new Date(r.id),when=r.d+' '+String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0');
+  const L=[];
+  L.push('## '+(n?'第'+n+'回 ':'')+when+'（'+r.score+'点）');
+  L.push('- 型：'+ty.name+'（'+(ty.parts||[]).join(' → ')+'）');
+  L.push('- 聞き手：'+au.name+(au.hint?'（'+au.hint+'）':''));
+  L.push('- 時間：指定'+r.dur+'秒 / 実際'+r.sec+'秒');
+  L.push('- 評価：'+(r.ai?'Claude（'+r.ver+'）':'自己評価'));
+  L.push('','### 問題','お題：'+r.topic);
+  if(r.scene)L.push('場面：'+r.scene);
+  if(r.hints&&r.hints.length)L.push('ヒント：'+r.hints.join('、'));
+  L.push('（お題の作成：'+(r.topicAi?'Claude':'用意したお題')+'）');
+  L.push('','### 回答（音声認識の文字起こし）',r.text);
+  L.push('','### 評価');
+  for(const c of DC_CRIT){const x=r.scores[c.k];L.push('- '+c.name+'：'+['×（0）','△（1）','○（2）'][x.g]+(x.r?' '+x.r:''))}
+  if(r.parts){L.push('','型のパーツ：');for(const p of r.parts)L.push('- '+(p.ok?'あり':'なし')+' '+p.name+(p.quote?'「'+p.quote+'」':''))}
+  if(r.good)L.push('','良かった点：'+r.good);
+  if(r.next)L.push('次に意識すること：'+r.next);
+  if(r.better)L.push('','お手本の話し方：'+r.better);
+  return L.join('\n')}
+function dcHeadText(cnt){
+  return ['# 脳研ぎ 談話構成力：回答と評価の記録（'+cnt+'回分）','',
+   '以下は、日本語の口頭説明の練習アプリで、Claude（Haiku 5.5）が採点した結果です。',
+   '評価のしかたを改善したいので、採点が甘い・厳しい・的外れな箇所や、評価の観点・基準・プロンプトの直し方についてフィードバックをください。','',
+   '## 評価のしくみ（'+DC_EVAL_VER+'）',
+   '- 回答は音声認識の文字起こしで、句読点や「えー」などの言いよどみは含まれません。発話の区切りに「。」を補っています。',
+   '- 5つの観点を 2=できた / 1=一部 / 0=できていない で採点し、合計を10倍して0〜100点にしています。',
+   dcCritText(),
+   '- 型のパーツ（例：PREP法なら 結論→理由→具体例→結論）がそろっているかも、引用付きで判定させています。',
+   '- 評価に使っているモデル：claude-haiku-5-5（quick）。','',
+   '## 評価に使っているプロンプト（PREP法・上司向け・60秒の場合。〔 〕の部分は回ごとに入れ替わります）','```',
+   dcEvalPrompt(DC_TYPES[0],DC_AUD[0],{topic:'〔お題〕',scene:'〔場面〕'},60,'〔実際に話した秒数〕','〔回答の文字起こし〕'),'```'].join('\n')}
+function dcCopy(text,box){
+  const msg=box.querySelector('.dc-msg'),out=box.querySelector('.dc-out');
+  out.value=text;
+  const ok=()=>{msg.textContent='コピーしました（'+text.length+'文字）。';out.hidden=true},
+        ng=()=>{msg.textContent='自動でコピーできませんでした。下の欄から手動でコピーしてください。';out.hidden=false;out.focus();out.select()};
+  try{navigator.clipboard.writeText(text).then(ok).catch(ng)}catch(e){ng()}}
 
 /* ---------- 出入りとイベント ---------- */
 function dcEnter(){SINK=null;dcSetup();setStatus('idle');window.scrollTo(0,0)}
@@ -262,5 +345,9 @@ dcEl().addEventListener('click',e=>{
     case 'setup':dcLeave();dcSetup();break;
     case 'next':dcStart();break;
     case 'retalk':DC.why='';dcTalk();break;
+    case 'hist':dcLeave();dcHist();break;
+    case 'open':{const r=Rev.get(Number(b.dataset.id));if(r){DC={st:'view'};dcView(r)}break}
+    case 'copy1':{const r=Rev.get(Number(b.dataset.id));if(r)dcCopy(dcHeadText(1)+'\n\n'+dcRecText(r),b.closest('.dc-copy'));break}
+    case 'copyN':{const n=Number(b.dataset.n),a=Rev.all(),sel=n?a.slice(-n):a;dcCopy(dcHeadText(sel.length)+'\n\n'+sel.map((r,i)=>dcRecText(r,i+1)).join('\n\n'),b.closest('.dc-copy'));break}
     case 'selfdone':dcResult({scores:Object.fromEntries(DC_CRIT.map(c=>[c.k,{g:DC.self[c.k],r:''}])),parts:null},false);break}});
 $('#dcBack').onclick=()=>nav('train');

@@ -18,9 +18,9 @@ const OKEY='koetore:opt',KEY='koetore:v1';
 let opt={fdur:60,n:1,rule:'assoc',tts:true,pdur:30,pk:3,sem:true,goal:5,muted:false};
 try{Object.assign(opt,JSON.parse(localStorage.getItem(OKEY))||{})}catch(e){}
 const saveOpt=()=>{try{localStorage.setItem(OKEY,JSON.stringify(opt))}catch(e){}};
-const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}};
-const store=o=>{try{localStorage.setItem(KEY,JSON.stringify(o))}catch(e){}};
-function record(mode,st){const db=load(),d=today();db[d]=db[d]||{};const b=db[d][mode];const better=!b||st.score>b.score||(st.score===b.score&&st.rt<b.rt);if(better)db[d][mode]={score:st.score,wpm:st.wpm,rt:st.rt,total:st.total};store(db);return better}
+const load=()=>Store.get(KEY,{})||{};
+const store=o=>Store.set(KEY,o);
+function record(mode,st){const db=load(),d=today();db[d]=db[d]||{};const b=db[d][mode];const better=!b||st.score>b.score||(st.score===b.score&&st.rt<b.rt);if(better)db[d][mode]={score:st.score,wpm:st.wpm,rt:st.rt,total:st.total,t:Date.now()};store(db);Sync.touch();return better}
 
 /* ---------- sound ---------- */
 let AC=null,muted=!!opt.muted;
@@ -116,9 +116,11 @@ $('#skip').onclick=()=>{ac();R&&M.skip&&M.skip()};
 $('#stop').onclick=()=>{if(CK.active){ckAbort();return}R&&finish()};
 
 /* ---------- 記録の保存（アプリ共通） ---------- */
-const Store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const Log={key:'noutogi:log:v1',all(){return Store.get(this.key,[])},add(e){const a=this.all();a.push(Object.assign({ts:Date.now(),d:today()},e));if(a.length>3000)a.splice(0,a.length-3000);Store.set(this.key,a)},clear(){try{localStorage.removeItem(this.key)}catch(e){}}};
-const Skill={key:'noutogi:skill:v1',all(){return Store.get(this.key,{})},hist(app){return this.all()[app]||[]},add(app,e){const o=this.all();(o[app]=o[app]||[]).push(Object.assign({ts:Date.now(),d:today()},e));Store.set(this.key,o)},clear(){try{localStorage.removeItem(this.key)}catch(e){}}};
+/* ブラウザに保存できない環境では、開いている間だけ MEM に持つ */
+const MEM={};
+const Store={get(k,d){try{const v=k in MEM?MEM[k]:localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){const s=JSON.stringify(v);try{localStorage.setItem(k,s);delete MEM[k]}catch(e){MEM[k]=s}}};
+const Log={key:'noutogi:log:v1',max:3000,all(){return Store.get(this.key,[])},add(e){const a=this.all();a.push(Object.assign({ts:Date.now(),d:today()},e));this.save(a.slice(-this.max));Sync.touch()},save(a){Store.set(this.key,a)},clear(){this.save([])}};
+const Skill={key:'noutogi:skill:v1',all(){return Store.get(this.key,{})},hist(app){return this.all()[app]||[]},add(app,e){const o=this.all();(o[app]=o[app]||[]).push(Object.assign({ts:Date.now(),d:today()},e));this.save(o);Sync.touch()},save(o){Store.set(this.key,o)},clear(){this.save({})}};
 
 /* ---------- flow ---------- */
 function setClock(left,total,txt){$('#clock').textContent=txt!==undefined?txt:Math.ceil(left/1000);$('#tbar').style.transform='scaleX('+(total?left/total:0)+')'}

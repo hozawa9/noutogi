@@ -17,7 +17,7 @@ const SKILLS=[
 const MODE_NAME={dc:'談話構成',check:'スキルチェック',fluency:'流暢性',nback:'N-Back連想',phrase:'即興ワンフレーズ'};
 const MODE_UNIT={dc:'点',check:'点',fluency:'語',nback:'回答',phrase:'クリア'};
 const WD=['日','月','火','水','木','金','土'];
-const VERSION='0.3.0';
+const VERSION='0.4.0';
 
 /* ---------- 集計 ---------- */
 const dkey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -182,7 +182,7 @@ function renderSettings(){
   $('#setBody').innerHTML='<header class="sh-head"><div><h1>設定</h1><p class="sh-date">脳研ぎ v'+VERSION+'</p></div></header>'+
    '<section class="sh-card">'+SET.map(s=>'<div class="opt sh-opt"><span>'+s.label+'</span><div class="seg">'+s.vals.map(([v,t])=>'<button data-set="'+s.k+'" data-v="'+v+'" aria-pressed="'+(opt[s.k]===v)+'">'+t+'</button>').join('')+'</div></div>').join('')+
    '<p class="sh-cap">Claudeでの判定は、'+(SAMPLE?'この環境で使えます。':'この環境では使えないため、簡易判定になります。')+'使うと、Claudeの使用量を少し消費します。</p></section>'+
-   '<section class="sh-card"><h2 class="sh-h2 in">データ</h2><p class="sh-cap">記録はこのブラウザの中にだけ保存されています。</p><div class="sh-btns"><button class="sh-btn" data-act="export">記録をコピーする</button><button class="sh-btn danger" data-act="wipe">記録をすべて削除する</button></div><div id="dataMsg" class="sh-msg" role="status"></div><textarea id="dataOut" class="sh-out" readonly hidden aria-label="書き出したデータ"></textarea></section>'+
+   '<section class="sh-card"><h2 class="sh-h2 in">データ</h2><p class="sh-cap" id="syncMsg" role="status">'+SYNC_MSG[Sync.state]+'</p><div class="sh-btns"><button class="sh-btn" data-act="export">記録をコピーする</button><button class="sh-btn danger" data-act="wipe">記録をすべて削除する</button></div><div id="dataMsg" class="sh-msg" role="status"></div><textarea id="dataOut" class="sh-out" readonly hidden aria-label="書き出したデータ"></textarea></section>'+
    '<section class="sh-card"><h2 class="sh-h2 in">このアプリについて</h2><p class="sh-cap">言葉を使った思考の働きを練習する「脳研ぎ」です。スキルチェックのスコアは暫定の尺度で、診断や他人との比較のための基準ではありません。</p></section>'}
 function exportData(){
   const text=JSON.stringify({exportedAt:new Date().toISOString(),log:Log.all(),skill:Skill.all(),dailyBests:load(),settings:opt},null,1);
@@ -190,8 +190,14 @@ function exportData(){
   const ok=()=>{$('#dataMsg').textContent='コピーしました。'},ng=()=>{$('#dataMsg').textContent='コピーできませんでした。下の欄から手動でコピーしてください。';o.focus();o.select()};
   try{navigator.clipboard.writeText(text).then(ok).catch(ng)}catch(e){ng()}}
 function wipeAsk(){
-  $('#dataMsg').innerHTML='練習の記録とスキルの履歴がすべて消えます。元に戻せません。<div class="sh-btns"><button class="sh-btn danger" data-act="wipe2">削除する</button><button class="sh-btn" data-act="cancel">やめる</button></div>'}
-function wipeDo(){Log.clear();Skill.clear();try{localStorage.removeItem(KEY)}catch(e){}renderSettings();$('#dataMsg').textContent='記録を削除しました。'}
+  $('#dataMsg').innerHTML='練習の記録とスキルの履歴が、ほかの端末の分も含めてすべて消えます。元に戻せません。<div class="sh-btns"><button class="sh-btn danger" data-act="wipe2">削除する</button><button class="sh-btn" data-act="cancel">やめる</button></div>'}
+function wipeDo(){
+  const wait=Sync.state==='offline'||Sync.state==='wait';Sync.wipe();renderSettings();
+  $('#dataMsg').textContent=wait?'この端末の記録を削除しました。オンラインの記録は、次につながったときに削除します。':'記録を削除しました。'}
+/* 同期の状態が変わったとき。ほかの端末の記録が届いたら、表示中の画面を描き直す */
+function onSync(changed){
+  const m=$('#syncMsg');if(m)m.textContent=SYNC_MSG[Sync.state];
+  if(changed&&['home','train','stats'].includes(cur))RENDER[cur]()}
 
 /* ---------- ツールチップ ---------- */
 const tip=$('#tip');
@@ -221,3 +227,4 @@ window.addEventListener('hashchange',route);
 
 route();
 if(cur==='home')renderHome();
+Sync.start();
